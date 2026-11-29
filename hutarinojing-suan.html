@@ -1,0 +1,1294 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>ふたりの精算</title>
+    <script id="hatch-space-target">
+      (() => {
+        const params = new URLSearchParams(location.hash.slice(1));
+        const root = document.documentElement;
+        if (params.get("hatch_target") === "tv") root.dataset.hatchTarget = "tv";
+        const widget = params.get("hatch_view") === "widget";
+        root.dataset.hatchView = widget ? "widget" : "app";
+        if (widget) {
+          root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+          root.dataset.hatchInstance = params.get("hatch_instance") || "";
+          const sizes = ["small", "medium", "large", "watch", "watch_round"];
+          root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+          const style = document.createElement("style");
+          style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+          document.head.prepend(style);
+        }
+      })();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <style>
+      :root {
+        --bg: #faf7f1;
+        --surface: #ffffff;
+        --surface-2: #f3efe6;
+        --ink: #2f3330;
+        --ink-soft: #6b716c;
+        --ink-faint: #9aa39c;
+        --green: #1e4633;
+        --green-deep: #173828;
+        --green-ink: #ffffff;
+        --sage: #8fae94;
+        --sage-soft: #e4ede1;
+        --sage-line: #cfddd0;
+        --line: #e7e1d5;
+        --danger: #b4443c;
+        --danger-soft: #f9ecea;
+        --shadow: 0 1px 2px rgba(30, 55, 40, 0.05), 0 8px 24px rgba(30, 55, 40, 0.06);
+        --shadow-lg: 0 12px 40px rgba(23, 40, 30, 0.18);
+        --radius: 18px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141a16;
+          --surface: #1e2620;
+          --surface-2: #262f28;
+          --ink: #ecefe9;
+          --ink-soft: #a9b3ab;
+          --ink-faint: #7d887f;
+          --green: #7fae8d;
+          --green-deep: #2c4a38;
+          --green-ink: #12241a;
+          --sage: #8fae94;
+          --sage-soft: #27352b;
+          --sage-line: #3a4d3f;
+          --line: #303a32;
+          --danger: #e08a83;
+          --danger-soft: #3a2725;
+          --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px rgba(0,0,0,0.25);
+          --shadow-lg: 0 12px 40px rgba(0,0,0,0.5);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      button, input, select { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+      button, [role="button"], select, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
+      :focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; border-radius: 6px; }
+
+      .wrap { max-width: 560px; margin: 0 auto; padding: 0 20px 64px; }
+      @media (min-width: 900px) { .wrap { max-width: 640px; } }
+
+      /* ---------- header ---------- */
+      .app-header {
+        display: flex; align-items: flex-start; justify-content: space-between;
+        padding: 28px 2px 18px;
+      }
+      .app-header h1 { font-size: 26px; font-weight: 700; letter-spacing: 0.02em; margin: 0; }
+      .app-header .tagline { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); letter-spacing: 0.06em; }
+      .icon-btn {
+        width: 44px; height: 44px; flex: none;
+        display: inline-flex; align-items: center; justify-content: center;
+        border: 1px solid var(--line); border-radius: 50%;
+        background: var(--surface); color: var(--ink-soft);
+        box-shadow: var(--shadow);
+      }
+      .icon-btn svg { width: 21px; height: 21px; }
+
+      /* ---------- cards ---------- */
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        padding: 20px;
+      }
+      .card + .card { margin-top: 16px; }
+
+      /* ---------- balance ---------- */
+      .balance-card {
+        background: var(--green-deep);
+        border-color: var(--green-deep);
+        color: #f2f5ef;
+        text-align: center;
+        padding: 28px 20px 24px;
+      }
+      @media (prefers-color-scheme: dark) {
+        .balance-card { background: var(--green-deep); color: #eef4ec; border-color: #3a5a46; }
+      }
+      .balance-label { font-size: 13px; letter-spacing: 0.12em; color: #b9cdbd; margin: 0 0 10px; }
+      .balance-none { font-size: 21px; font-weight: 700; margin: 6px 0 2px; }
+      .balance-sub { font-size: 13px; color: #b9cdbd; margin: 0; }
+      .balance-flow {
+        display: flex; align-items: center; justify-content: center; gap: 12px;
+        font-size: 17px; font-weight: 600; margin: 2px 0 0;
+      }
+      .balance-flow .arrow { color: var(--sage); font-weight: 400; }
+      .balance-amount { font-size: 42px; font-weight: 800; letter-spacing: 0.01em; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+      .balance-amount .yen { font-size: 22px; font-weight: 700; margin-left: 2px; }
+      .balance-count { font-size: 12.5px; color: #b9cdbd; margin: 4px 0 0; }
+      .btn-settle {
+        margin-top: 18px; width: 100%;
+        background: #f2f5ef; color: var(--green-deep);
+        border: none; border-radius: 12px;
+        font-size: 16px; font-weight: 700; padding: 13px 16px; min-height: 50px;
+      }
+      .btn-settle:active { opacity: 0.85; }
+      @media (prefers-color-scheme: dark) { .btn-settle { background: #eef4ec; color: #173828; } }
+
+      /* ---------- tabs ---------- */
+      .tabs {
+        display: flex; gap: 4px;
+        background: var(--surface-2);
+        border-radius: 12px; padding: 4px; margin: 22px 0 14px;
+      }
+      .tabs button {
+        flex: 1; border: none; background: transparent; border-radius: 9px;
+        font-size: 15px; font-weight: 600; color: var(--ink-soft);
+        padding: 9px 0; min-height: 44px;
+      }
+      .tabs button[aria-selected="true"] {
+        background: var(--surface); color: var(--green);
+        box-shadow: 0 1px 4px rgba(30,55,40,0.12);
+      }
+      @media (prefers-color-scheme: dark) { .tabs button[aria-selected="true"] { color: var(--ink); } }
+
+      /* ---------- forms ---------- */
+      .field { margin-bottom: 16px; }
+      .field:last-child { margin-bottom: 0; }
+      .field label, .field .flabel {
+        display: block; font-size: 13px; font-weight: 600; color: var(--ink-soft);
+        margin-bottom: 7px; letter-spacing: 0.03em;
+      }
+      .field input[type="text"], .field input[type="number"], .field input[type="date"],
+      .field input[type="email"], .field input[type="password"] {
+        width: 100%; border: 1px solid var(--line); border-radius: 11px;
+        background: var(--surface); padding: 11px 13px; font-size: 16px;
+        appearance: none; -webkit-appearance: none;
+      }
+      .field input:focus { border-color: var(--sage); outline: none; box-shadow: 0 0 0 3px var(--sage-soft); }
+      .amount-wrap { position: relative; }
+      .amount-wrap input { padding-right: 42px; font-variant-numeric: tabular-nums; }
+      .amount-wrap .unit {
+        position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+        color: var(--ink-faint); font-size: 15px; pointer-events: none;
+      }
+      .seg { display: flex; gap: 8px; }
+      .seg-3 button { font-size: 14.5px; padding-left: 4px; padding-right: 4px; }
+      .seg button {
+        flex: 1; border: 1.5px solid var(--line); background: var(--surface);
+        border-radius: 11px; padding: 10px 0; min-height: 48px;
+        font-size: 15px; font-weight: 600; color: var(--ink-soft);
+      }
+      .seg button[aria-pressed="true"] {
+        border-color: var(--green); background: var(--sage-soft); color: var(--green);
+      }
+      @media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { color: var(--ink); border-color: var(--sage); } }
+      .km-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .split-preview {
+        background: var(--sage-soft); border-radius: 11px; padding: 12px 14px;
+        font-size: 14px; color: var(--ink); display: none;
+      }
+      .split-preview.show { display: block; }
+      .split-preview .row { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+      .split-preview .row + .row { margin-top: 2px; }
+      .btn-primary {
+        width: 100%; border: none; border-radius: 12px;
+        background: var(--green); color: var(--green-ink);
+        font-size: 16px; font-weight: 700; padding: 13px 16px; min-height: 52px;
+        margin-top: 4px;
+      }
+      .btn-primary:active { opacity: 0.88; }
+      .btn-primary:disabled { opacity: 0.55; }
+      .btn-cancel-edit {
+        width: 100%; border: none; background: transparent; color: var(--ink-soft);
+        font-size: 14px; font-weight: 600; min-height: 44px; margin-top: 6px; display: none;
+      }
+      .btn-cancel-edit.show { display: block; }
+      .editing-note {
+        display: none; font-size: 13px; font-weight: 600; color: var(--green);
+        background: var(--sage-soft); border-radius: 9px; padding: 8px 12px; margin-bottom: 14px;
+      }
+      .editing-note.show { display: block; }
+      @media (prefers-color-scheme: dark) { .editing-note { color: var(--ink); } }
+
+      /* ---------- list ---------- */
+      .section-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        margin: 30px 2px 12px;
+      }
+      .section-head h2 { font-size: 17px; font-weight: 700; margin: 0; }
+      .section-head .count { font-size: 13px; color: var(--ink-faint); }
+      .entry {
+        display: flex; gap: 12px; align-items: flex-start;
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 15px 16px;
+      }
+      .entry + .entry { margin-top: 10px; }
+      .entry-main { flex: 1; min-width: 0; }
+      .entry-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+      .entry-title { font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+      .entry-amount { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .entry-meta { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+      .entry-meta .date { color: var(--ink-faint); }
+      .kind-tag {
+        display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+        color: var(--green); background: var(--sage-soft);
+        border-radius: 6px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px;
+      }
+      @media (prefers-color-scheme: dark) { .kind-tag { color: var(--ink); } }
+      .entry-actions { display: flex; flex-direction: column; gap: 2px; flex: none; }
+      .entry-actions button {
+        border: none; background: transparent; border-radius: 8px;
+        font-size: 13px; font-weight: 600; padding: 6px 10px; min-height: 36px; min-width: 44px;
+        color: var(--ink-soft);
+      }
+      .entry-actions button.del { color: var(--danger); }
+      .empty {
+        text-align: center; color: var(--ink-faint); font-size: 14px;
+        padding: 26px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius);
+      }
+      .history-item {
+        display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+        padding: 12px 4px; border-bottom: 1px solid var(--line);
+      }
+      .history-item:last-child { border-bottom: none; }
+      .history-flow { font-size: 14.5px; font-weight: 600; }
+      .history-date { font-size: 12.5px; color: var(--ink-faint); display: block; font-weight: 400; margin-top: 1px; }
+      .history-amount { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+      /* ---------- auth / setup ---------- */
+      .center-view { padding-top: 9vh; }
+      .brand { text-align: center; margin-bottom: 28px; }
+      .brand h1 { font-size: 30px; margin: 0; letter-spacing: 0.03em; }
+      .brand p { color: var(--ink-soft); font-size: 14px; letter-spacing: 0.08em; margin: 6px 0 0; }
+      .auth-toggle { text-align: center; margin-top: 16px; font-size: 14px; color: var(--ink-soft); }
+      .auth-toggle button { border: none; background: none; color: var(--green); font-weight: 700; padding: 10px; min-height: 44px; }
+      @media (prefers-color-scheme: dark) { .auth-toggle button { color: var(--sage); } }
+      .form-error {
+        display: none; background: var(--danger-soft); color: var(--danger);
+        border-radius: 10px; padding: 10px 13px; font-size: 13.5px; margin-bottom: 14px;
+      }
+      .form-error.show { display: block; }
+      .setup-or { text-align: center; color: var(--ink-faint); font-size: 13px; margin: 18px 0; }
+      .btn-secondary {
+        width: 100%; border: 1.5px solid var(--green); background: var(--surface); color: var(--green);
+        border-radius: 12px; font-size: 16px; font-weight: 700; padding: 12px 16px; min-height: 52px;
+      }
+      @media (prefers-color-scheme: dark) { .btn-secondary { color: var(--ink); border-color: var(--sage); } }
+      .setup-desc { font-size: 14px; color: var(--ink-soft); margin: 0 0 16px; }
+
+      /* ---------- modal ---------- */
+      .overlay {
+        position: fixed; inset: 0; background: rgba(20, 30, 24, 0.45);
+        display: none; align-items: flex-end; justify-content: center; z-index: 50;
+      }
+      .overlay.show { display: flex; }
+      .sheet {
+        background: var(--surface); width: 100%; max-width: 560px;
+        border-radius: 22px 22px 0 0; padding: 10px 22px calc(20px + env(safe-area-inset-bottom));
+        box-shadow: var(--shadow-lg);
+        animation: rise 0.22s ease;
+      }
+      @media (min-width: 700px) {
+        .overlay { align-items: center; padding: 20px; }
+        .sheet { border-radius: 22px; }
+      }
+      @keyframes rise { from { transform: translateY(14px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+      .sheet-grip { width: 40px; height: 4.5px; border-radius: 3px; background: var(--line); margin: 4px auto 14px; }
+      .sheet h3 { font-size: 18px; margin: 0 0 6px; }
+      .sheet .sheet-desc { font-size: 14px; color: var(--ink-soft); margin: 0 0 16px; }
+      .sheet-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 13px 0; border-bottom: 1px solid var(--line);
+      }
+      .sheet-row:last-of-type { border-bottom: none; }
+      .sheet-row .lbl { font-size: 15px; font-weight: 600; }
+      .sheet-row .sub { font-size: 12.5px; color: var(--ink-faint); display: block; font-weight: 400; }
+      .sheet-row button.act {
+        border: none; background: var(--surface-2); border-radius: 9px;
+        font-size: 14px; font-weight: 600; padding: 8px 14px; min-height: 40px; flex: none;
+      }
+      .sheet-row button.act.danger { color: var(--danger); }
+      .invite-code {
+        font-size: 22px; font-weight: 800; letter-spacing: 0.14em; font-variant-numeric: tabular-nums;
+        color: var(--green);
+      }
+      @media (prefers-color-scheme: dark) { .invite-code { color: var(--sage); } }
+      .confirm-amount { font-size: 34px; font-weight: 800; text-align: center; margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
+      .confirm-flow { text-align: center; font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+      .confirm-note { text-align: center; font-size: 13px; color: var(--ink-soft); margin: 0 0 18px; }
+      .btn-danger {
+        width: 100%; border: none; border-radius: 12px; background: var(--danger); color: #fff;
+        font-size: 16px; font-weight: 700; padding: 13px 16px; min-height: 52px;
+      }
+      .btn-ghost {
+        width: 100%; border: none; background: transparent; color: var(--ink-soft);
+        font-size: 15px; font-weight: 600; min-height: 48px; margin-top: 6px;
+      }
+
+      /* ---------- toast ---------- */
+      .toast {
+        position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
+        transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+        background: var(--green-deep); color: #f2f5ef;
+        font-size: 14.5px; font-weight: 600;
+        padding: 12px 20px; border-radius: 999px; box-shadow: var(--shadow-lg);
+        transition: opacity 0.25s ease, transform 0.25s ease; z-index: 80;
+        max-width: calc(100vw - 40px); text-align: center;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+      .toast.error { background: var(--danger); color: #fff; }
+
+      .splash { text-align: center; padding-top: 22vh; }
+      .splash .name { font-size: 28px; font-weight: 700; letter-spacing: 0.03em; }
+      .splash .tag { color: var(--ink-soft); font-size: 14px; letter-spacing: 0.08em; margin-top: 6px; }
+      .hidden { display: none !important; }
+
+      /* ---------- widget ---------- */
+      .widget-view { display: none; }
+      html[data-hatch-view="widget"] .widget-view {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        height: 100vh; height: 100dvh; text-align: center; padding: 12px;
+        font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--ink);
+      }
+      html[data-hatch-view="widget"] .app-root { display: none; }
+      .widget-view .w-name { font-size: 15px; font-weight: 700; }
+      .widget-view .w-tag { font-size: 11px; color: var(--ink-soft); margin-top: 3px; letter-spacing: 0.06em; }
+      html[data-hatch-size="small"] .widget-view .w-name,
+      html[data-hatch-size="watch"] .widget-view .w-name,
+      html[data-hatch-size="watch_round"] .widget-view .w-name { font-size: 13px; }
+      html[data-hatch-target="tv"] .wrap { max-width: 900px; }
+      html[data-hatch-target="tv"] body { font-size: 19px; }
+    </style>
+  </head>
+  <body>
+    <section class="widget-view" aria-label="ふたりの精算">
+      <div class="w-name">ふたりの精算</div>
+      <div class="w-tag">ふたりで、気持ちよく。</div>
+    </section>
+
+    <div class="app-root">
+      <!-- 起動中 -->
+      <div id="view-loading" class="wrap">
+        <div class="splash">
+          <div class="name">ふたりの精算</div>
+          <div class="tag">ふたりで、気持ちよく。</div>
+        </div>
+      </div>
+
+      <!-- ログイン -->
+      <div id="view-auth" class="wrap hidden">
+        <div class="center-view">
+          <div class="brand">
+            <h1>ふたりの精算</h1>
+            <p>ふたりで、気持ちよく。</p>
+          </div>
+          <div class="card">
+            <div id="auth-error" class="form-error" role="alert"></div>
+            <form id="auth-form" novalidate>
+              <div class="field">
+                <label for="auth-email">メールアドレス</label>
+                <input type="email" id="auth-email" autocomplete="email" inputmode="email" placeholder="example@mail.com" required />
+              </div>
+              <div class="field">
+                <label for="auth-password">パスワード</label>
+                <input type="password" id="auth-password" autocomplete="current-password" placeholder="6文字以上" required />
+              </div>
+              <button type="submit" class="btn-primary" id="auth-submit">ログイン</button>
+            </form>
+            <div class="auth-toggle">
+              <span id="auth-toggle-text">アカウントをお持ちでない方</span>
+              <button type="button" id="auth-toggle-btn">新規登録</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- グループ設定 -->
+      <div id="view-setup" class="wrap hidden">
+        <div class="center-view">
+          <div class="brand">
+            <h1>ふたりの精算</h1>
+            <p>ふたりで、気持ちよく。</p>
+          </div>
+          <div class="card">
+            <div id="setup-error" class="form-error" role="alert"></div>
+            <p class="setup-desc">ふたりで使うグループを作るか、招待コードで参加してください。</p>
+            <button type="button" class="btn-primary" id="btn-create-household">グループを作る</button>
+            <div class="setup-or">または</div>
+            <form id="join-form" novalidate>
+              <div class="field">
+                <label for="join-code">招待コード</label>
+                <input type="text" id="join-code" autocomplete="off" autocapitalize="characters" placeholder="コードを入力" />
+              </div>
+              <button type="submit" class="btn-secondary" id="btn-join">招待コードで参加</button>
+            </form>
+          </div>
+          <div class="auth-toggle">
+            <button type="button" id="setup-logout">ログアウト</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- メイン -->
+      <div id="view-main" class="wrap hidden">
+        <header class="app-header">
+          <div>
+            <h1>ふたりの精算</h1>
+            <p class="tagline">ふたりで、気持ちよく。</p>
+          </div>
+          <button type="button" class="icon-btn" id="btn-settings" aria-label="設定">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </header>
+
+        <!-- 精算額カード -->
+        <section class="card balance-card" aria-label="現在の精算額">
+          <div id="balance-body"></div>
+        </section>
+
+        <!-- 切り替え -->
+        <div class="tabs" role="tablist" aria-label="記録の種類">
+          <button type="button" role="tab" id="tab-advance" aria-selected="true">立替金</button>
+          <button type="button" role="tab" id="tab-gas" aria-selected="false">ガソリン代</button>
+        </div>
+
+        <!-- 立替金フォーム -->
+        <section class="card" id="panel-advance">
+          <div class="editing-note" id="edit-note-advance">この記録を編集中です</div>
+          <form id="form-advance" novalidate>
+            <div class="field">
+              <label for="adv-date">日付</label>
+              <input type="date" id="adv-date" required />
+            </div>
+            <div class="field">
+              <label for="adv-title">内容</label>
+              <input type="text" id="adv-title" placeholder="スーパー、外食、日用品など" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="adv-amount">金額</label>
+              <div class="amount-wrap">
+                <input type="number" id="adv-amount" inputmode="numeric" min="1" step="1" placeholder="0" />
+                <span class="unit">円</span>
+              </div>
+            </div>
+            <div class="field">
+              <span class="flabel" id="adv-payer-label">立て替えた人</span>
+              <div class="seg" role="group" aria-labelledby="adv-payer-label" id="adv-payer">
+                <button type="button" data-person="tomoki" aria-pressed="true">友規</button>
+                <button type="button" data-person="nonchan" aria-pressed="false">のんちゃん</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="flabel" id="adv-bearer-label">払う人</span>
+              <div class="seg seg-3" role="group" aria-labelledby="adv-bearer-label" id="adv-bearer">
+                <button type="button" data-person="tomoki" aria-pressed="false">友規</button>
+                <button type="button" data-person="nonchan" aria-pressed="true">のんちゃん</button>
+                <button type="button" data-person="split" aria-pressed="false">割り勘</button>
+              </div>
+              <p style="margin:6px 2px 0;font-size:12.5px;color:var(--ink-faint);">通常は立て替えた人の相手が自動で選ばれます。半分ずつのときは「割り勘」を選んでください。</p>
+              <div class="split-preview" id="adv-split-preview" aria-live="polite" style="margin-top:10px;"></div>
+            </div>
+            <button type="submit" class="btn-primary" id="adv-submit">登録する</button>
+            <button type="button" class="btn-cancel-edit" data-cancel-edit>編集をやめる</button>
+          </form>
+        </section>
+
+        <!-- ガソリン代フォーム -->
+        <section class="card hidden" id="panel-gas">
+          <div class="editing-note" id="edit-note-gas">この記録を編集中です</div>
+          <form id="form-gas" novalidate>
+            <div class="field">
+              <label for="gas-date">日付</label>
+              <input type="date" id="gas-date" required />
+            </div>
+            <div class="field">
+              <label for="gas-amount">ガソリン代の総額</label>
+              <div class="amount-wrap">
+                <input type="number" id="gas-amount" inputmode="numeric" min="1" step="1" placeholder="0" />
+                <span class="unit">円</span>
+              </div>
+            </div>
+            <div class="field">
+              <span class="flabel" id="gas-payer-label">支払った人</span>
+              <div class="seg" role="group" aria-labelledby="gas-payer-label" id="gas-payer">
+                <button type="button" data-person="tomoki" aria-pressed="true">友規</button>
+                <button type="button" data-person="nonchan" aria-pressed="false">のんちゃん</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="flabel">走行距離 <span style="font-weight:400;color:var(--ink-faint);">— 仕事の1日往復が初期値です</span></span>
+              <div class="km-row">
+                <div>
+                  <label for="gas-tkm" style="font-weight:500; font-size:12.5px;">友規（km）</label>
+                  <input type="number" id="gas-tkm" inputmode="decimal" min="0" step="0.1" placeholder="0" value="30" style="width:100%; border:1px solid var(--line); border-radius:11px; padding:11px 13px; font-size:16px;" />
+                  <button type="button" id="gas-t-add" style="width:100%;margin-top:8px;border:1.5px solid var(--sage-line);background:var(--sage-soft);color:var(--green);border-radius:10px;font-size:13.5px;font-weight:700;min-height:44px;">+1日（+30km）</button>
+                </div>
+                <div>
+                  <label for="gas-nkm" style="font-weight:500; font-size:12.5px;">のんちゃん（km）</label>
+                  <input type="number" id="gas-nkm" inputmode="decimal" min="0" step="0.1" placeholder="0" value="32" style="width:100%; border:1px solid var(--line); border-radius:11px; padding:11px 13px; font-size:16px;" />
+                  <button type="button" id="gas-n-add" style="width:100%;margin-top:8px;border:1.5px solid var(--sage-line);background:var(--sage-soft);color:var(--green);border-radius:10px;font-size:13.5px;font-weight:700;min-height:44px;">+1日（+32km）</button>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <div class="split-preview" id="gas-preview" aria-live="polite"></div>
+            </div>
+            <button type="submit" class="btn-primary" id="gas-submit">登録する</button>
+            <button type="button" class="btn-cancel-edit" data-cancel-edit>編集をやめる</button>
+          </form>
+        </section>
+
+        <!-- 未精算一覧 -->
+        <div class="section-head">
+          <h2>未精算の記録</h2>
+          <span class="count" id="entries-count"></span>
+        </div>
+        <div id="entries-list"></div>
+
+        <!-- 精算履歴 -->
+        <div class="section-head">
+          <h2>精算履歴</h2>
+        </div>
+        <div id="history-list"></div>
+      </div>
+    </div>
+
+    <!-- 設定シート -->
+    <div class="overlay" id="modal-settings" role="dialog" aria-modal="true" aria-label="設定">
+      <div class="sheet">
+        <div class="sheet-grip"></div>
+        <h3>設定</h3>
+        <p class="sheet-desc">ふたりの共有グループ</p>
+        <div class="sheet-row">
+          <div>
+            <span class="lbl">招待コード</span>
+            <span class="sub">のんちゃんが参加するときに使います</span>
+          </div>
+          <span class="invite-code" id="settings-invite">—</span>
+        </div>
+        <div class="sheet-row">
+          <span class="lbl">招待コードをコピー</span>
+          <button type="button" class="act" id="btn-copy-code">コピー</button>
+        </div>
+        <div class="sheet-row">
+          <span class="lbl">最新の情報に更新</span>
+          <button type="button" class="act" id="btn-reload">再読み込み</button>
+        </div>
+        <div class="sheet-row">
+          <span class="lbl">この端末からログアウト</span>
+          <button type="button" class="act danger" id="btn-logout">ログアウト</button>
+        </div>
+        <button type="button" class="btn-ghost" data-close-modal>閉じる</button>
+      </div>
+    </div>
+
+    <!-- 精算確認 -->
+    <div class="overlay" id="modal-settle" role="dialog" aria-modal="true" aria-label="精算の確認">
+      <div class="sheet">
+        <div class="sheet-grip"></div>
+        <h3 style="text-align:center;">精算の確認</h3>
+        <p class="confirm-flow" id="settle-flow"></p>
+        <p class="confirm-amount" id="settle-amount"></p>
+        <p class="confirm-note">実際のお支払いが済んでから、完了してください。</p>
+        <button type="button" class="btn-primary" id="btn-settle-confirm">支払い済みとして精算を完了する</button>
+        <button type="button" class="btn-ghost" data-close-modal>キャンセル</button>
+      </div>
+    </div>
+
+    <!-- 削除確認 -->
+    <div class="overlay" id="modal-delete" role="dialog" aria-modal="true" aria-label="削除の確認">
+      <div class="sheet">
+        <div class="sheet-grip"></div>
+        <h3>この記録を削除しますか？</h3>
+        <p class="sheet-desc" id="delete-desc"></p>
+        <button type="button" class="btn-danger" id="btn-delete-confirm">削除する</button>
+        <button type="button" class="btn-ghost" data-close-modal>キャンセル</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      "use strict";
+      var SUPABASE_URL = "https://ldcfnbeodcnufuriufwk.supabase.co";
+      var SUPABASE_KEY = "sb_publishable_aOyE2daLm8CbdNcUYPDcOA_vQzJHBS1";
+      var NAMES = { tomoki: "友規", nonchan: "のんちゃん" };
+      var WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+      var sb = null;
+      if (window.supabase && window.supabase.createClient) {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      }
+
+      var state = {
+        user: null,
+        household: null,
+        entries: [],
+        settlements: [],
+        tab: "advance",
+        editingId: null,
+        pendingDeleteId: null,
+        settling: false,
+        authMode: "login"
+      };
+
+      function $(id) { return document.getElementById(id); }
+      function yen(n) { return "¥" + Number(n).toLocaleString("ja-JP"); }
+      function todayStr() {
+        var d = new Date();
+        var m = String(d.getMonth() + 1).padStart(2, "0");
+        var day = String(d.getDate()).padStart(2, "0");
+        return d.getFullYear() + "-" + m + "-" + day;
+      }
+      function fmtDate(iso) {
+        if (!iso) return "";
+        var parts = iso.slice(0, 10).split("-");
+        var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        return (d.getMonth() + 1) + "月" + d.getDate() + "日（" + WEEKDAYS[d.getDay()] + "）";
+      }
+      function fmtDateTime(iso) {
+        var d = new Date(iso);
+        return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日（" + WEEKDAYS[d.getDay()] + "）";
+      }
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+
+      var toastTimer = null;
+      function toast(msg, isError) {
+        var t = $("toast");
+        t.textContent = msg;
+        t.className = "toast show" + (isError ? " error" : "");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.className = "toast"; }, 3200);
+      }
+      function errMsg(e) {
+        if (!e) return "うまくいきませんでした。もう一度お試しください。";
+        var m = (e.message || "").toLowerCase();
+        if (m.indexOf("invalid login credentials") >= 0) return "メールアドレスまたはパスワードが違います。";
+        if (m.indexOf("already registered") >= 0 || m.indexOf("already been registered") >= 0) return "このメールアドレスは登録済みです。ログインしてください。";
+        if (m.indexOf("password should be") >= 0) return "パスワードは6文字以上にしてください。";
+        if (m.indexOf("invalid email") >= 0 || m.indexOf("unable to validate email") >= 0) return "メールアドレスの形式を確認してください。";
+        if (m.indexOf("failed to fetch") >= 0 || m.indexOf("network") >= 0) return "通信できませんでした。電波のよい場所でもう一度お試しください。";
+        if (m.indexOf("permission denied") >= 0 || e.code === "42501") return "データの読み込み権限が設定されていません。アプリの管理者によるサーバー設定が必要です。";
+        return "うまくいきませんでした。もう一度お試しください。";
+      }
+
+      /* ---------- 画面切り替え ---------- */
+      function showView(name) {
+        ["view-loading", "view-auth", "view-setup", "view-main"].forEach(function (id) {
+          $(id).classList.toggle("hidden", id !== name);
+        });
+      }
+      function openModal(id) { $(id).classList.add("show"); }
+      function closeModal(id) { $(id).classList.remove("show"); }
+      document.querySelectorAll("[data-close-modal]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          b.closest(".overlay").classList.remove("show");
+        });
+      });
+      document.querySelectorAll(".overlay").forEach(function (ov) {
+        ov.addEventListener("click", function (e) { if (e.target === ov) ov.classList.remove("show"); });
+      });
+
+      /* ---------- セグメント ---------- */
+      function segValue(id) {
+        var btn = document.querySelector("#" + id + " button[aria-pressed='true']");
+        return btn ? btn.dataset.person : "tomoki";
+      }
+      function segSet(id, person) {
+        document.querySelectorAll("#" + id + " button").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.person === person ? "true" : "false");
+        });
+      }
+      function otherPerson(p) { return p === "tomoki" ? "nonchan" : "tomoki"; }
+      function syncBearerFromPayer() {
+        var bearer = segValue("adv-bearer");
+        if (bearer === "split") return; // 割り勘は保持する
+        segSet("adv-bearer", otherPerson(segValue("adv-payer")));
+      }
+      function splitAdvance(amount) {
+        var t = Math.round(amount / 2);
+        return { tomoki: t, nonchan: amount - t };
+      }
+      function updateAdvSplitPreview() {
+        var pv = $("adv-split-preview");
+        if (!pv) return;
+        var bearer = segValue("adv-bearer");
+        var amount = parseInt($("adv-amount").value, 10);
+        if (bearer !== "split" || !amount || amount <= 0) { pv.className = "split-preview"; pv.innerHTML = ""; return; }
+        var s = splitAdvance(amount);
+        pv.className = "split-preview show";
+        pv.innerHTML = '<div class="row"><span>友規の負担</span><span>' + yen(s.tomoki) + '</span></div>' + '<div class="row"><span>のんちゃんの負担</span><span>' + yen(s.nonchan) + "</span></div>";
+      }
+      // 立て替えた人: 選んだら払う人を自動連動
+      document.querySelectorAll("#adv-payer button").forEach(function (b) {
+        b.addEventListener("click", function () { segSet("adv-payer", b.dataset.person); syncBearerFromPayer(); updateAdvSplitPreview(); });
+      });
+      document.querySelectorAll("#adv-bearer button").forEach(function (b) {
+        b.addEventListener("click", function () { segSet("adv-bearer", b.dataset.person); updateAdvSplitPreview(); });
+      });
+      document.querySelectorAll("#gas-payer button").forEach(function (b) {
+        b.addEventListener("click", function () { segSet("gas-payer", b.dataset.person); });
+      });
+      var advAmtEl = $("adv-amount");
+      if (advAmtEl) advAmtEl.addEventListener("input", updateAdvSplitPreview);
+
+      /* ---------- タブ ---------- */
+      function setTab(tab) {
+        state.tab = tab;
+        $("tab-advance").setAttribute("aria-selected", tab === "advance" ? "true" : "false");
+        $("tab-gas").setAttribute("aria-selected", tab === "gas" ? "true" : "false");
+        $("panel-advance").classList.toggle("hidden", tab !== "advance");
+        $("panel-gas").classList.toggle("hidden", tab !== "gas");
+      }
+      $("tab-advance").addEventListener("click", function () { setTab("advance"); });
+      $("tab-gas").addEventListener("click", function () { setTab("gas"); });
+
+      /* ---------- ガソリン負担計算 ---------- */
+      function gasSplit(amount, tkm, nkm) {
+        var total = tkm + nkm;
+        var t;
+        if (total > 0) t = Math.round(amount * tkm / total);
+        else t = Math.round(amount / 2);
+        return { tomoki: t, nonchan: amount - t };
+      }
+      function updateGasPreview() {
+        var amount = parseInt($("gas-amount").value, 10);
+        var tkm = parseFloat($("gas-tkm").value) || 0;
+        var nkm = parseFloat($("gas-nkm").value) || 0;
+        var pv = $("gas-preview");
+        if (!amount || amount <= 0) { pv.className = "split-preview"; pv.innerHTML = ""; return; }
+        var s = gasSplit(amount, tkm, nkm);
+        pv.className = "split-preview show";
+        pv.innerHTML =
+          '<div class="row"><span>友規の負担</span><span>' + yen(s.tomoki) + "</span></div>" +
+          '<div class="row"><span>のんちゃんの負担</span><span>' + yen(s.nonchan) + "</span></div>";
+      }
+      ["gas-amount", "gas-tkm", "gas-nkm"].forEach(function (id) {
+        $(id).addEventListener("input", updateGasPreview);
+      });
+      var TOMOKI_DAY_KM = 30;
+      var NONCHAN_DAY_KM = 32;
+      var tAdd = $("gas-t-add");
+      if (tAdd) tAdd.addEventListener("click", function () {
+        var cur = parseFloat($("gas-tkm").value) || 0;
+        $("gas-tkm").value = Math.round((cur + TOMOKI_DAY_KM) * 10) / 10;
+        updateGasPreview();
+      });
+      var nAdd = $("gas-n-add");
+      if (nAdd) nAdd.addEventListener("click", function () {
+        var cur = parseFloat($("gas-nkm").value) || 0;
+        $("gas-nkm").value = Math.round((cur + NONCHAN_DAY_KM) * 10) / 10;
+        updateGasPreview();
+      });
+
+      /* ---------- 精算額計算 ---------- */
+      // 戻り値: 正 = のんちゃん→友規, 負 = 友規→のんちゃん
+      function computeBalance() {
+        var net = 0;
+        state.entries.forEach(function (e) {
+          if (e.kind === "advance") {
+            if (e.bearer === "split") {
+              var sp = splitAdvance(e.amount);
+              // 立て替えた人は相手の負担分を立て替えた扱い
+              if (e.payer === "tomoki") net += sp.nonchan; else net -= sp.tomoki;
+            } else if (e.payer !== e.bearer) {
+              if (e.bearer === "nonchan") net += e.amount; else net -= e.amount;
+            }
+          } else if (e.kind === "gas") {
+            var s = gasSplit(e.amount, Number(e.tomoki_km) || 0, Number(e.nonchan_km) || 0);
+            if (e.payer === "tomoki") net += s.nonchan; else net -= s.tomoki;
+          }
+        });
+        return net;
+      }
+
+      function renderBalance() {
+        var net = computeBalance();
+        var body = $("balance-body");
+        if (net === 0) {
+          body.innerHTML =
+            '<p class="balance-label">現在の精算額</p>' +
+            '<p class="balance-none">精算はありません 🎉</p>' +
+            '<p class="balance-sub">ふたりのお金は、きれいに揃っています。</p>';
+          return;
+        }
+        var from = net > 0 ? "nonchan" : "tomoki";
+        var to = net > 0 ? "tomoki" : "nonchan";
+        var amt = Math.abs(net);
+        body.innerHTML =
+          '<p class="balance-label">現在の精算額</p>' +
+          '<p class="balance-flow"><span>' + NAMES[from] + '</span><span class="arrow">→</span><span>' + NAMES[to] + "</span></p>" +
+          '<p class="balance-amount">' + amt.toLocaleString("ja-JP") + '<span class="yen">円</span></p>' +
+          '<p class="balance-count">未精算の記録 ' + state.entries.length + '件から計算しています</p>' +
+          '<button type="button" class="btn-settle" id="btn-open-settle">精算を完了する</button>';
+        $("btn-open-settle").addEventListener("click", function () {
+          $("settle-flow").textContent = NAMES[from] + " → " + NAMES[to];
+          $("settle-amount").textContent = yen(amt);
+          openModal("modal-settle");
+        });
+      }
+
+      /* ---------- 一覧描画 ---------- */
+      function entryMeta(e) {
+        if (e.kind === "advance") {
+          if (e.bearer === "split") {
+            var sp2 = splitAdvance(e.amount);
+            return NAMES[e.payer] + "が立て替え · 払う人: 割り勘（友規 " + yen(sp2.tomoki) + " / のんちゃん " + yen(sp2.nonchan) + "）";
+          }
+          return NAMES[e.payer] + "が立て替え · 払う人: " + (NAMES[e.bearer] || "");
+        }
+        var s = gasSplit(e.amount, Number(e.tomoki_km) || 0, Number(e.nonchan_km) || 0);
+        return NAMES[e.payer] + "が支払い · 友規 " + (Number(e.tomoki_km) || 0) + "km（" + yen(s.tomoki) + "）/ のんちゃん " + (Number(e.nonchan_km) || 0) + "km（" + yen(s.nonchan) + "）";
+      }
+      function renderEntries() {
+        var list = $("entries-list");
+        $("entries-count").textContent = state.entries.length ? state.entries.length + "件" : "";
+        if (!state.entries.length) {
+          list.innerHTML = '<div class="empty">まだ記録がありません。<br />上のフォームから最初の記録をどうぞ。</div>';
+          return;
+        }
+        list.innerHTML = state.entries.map(function (e) {
+          var title = e.kind === "gas" ? "ガソリン代" : (e.title || "立替金");
+          return (
+            '<article class="entry" data-id="' + e.id + '">' +
+              '<div class="entry-main">' +
+                '<div class="entry-top"><span class="entry-title">' +
+                  '<span class="kind-tag">' + (e.kind === "gas" ? "ガソリン" : "立替") + "</span>" + esc(title) +
+                '</span><span class="entry-amount">' + yen(e.amount) + "</span></div>" +
+                '<div class="entry-meta"><span class="date">' + fmtDate(e.date) + "</span> · " + esc(entryMeta(e)) + "</div>" +
+              "</div>" +
+              '<div class="entry-actions">' +
+                '<button type="button" data-act="edit">編集</button>' +
+                '<button type="button" class="del" data-act="del">削除</button>' +
+              "</div>" +
+            "</article>"
+          );
+        }).join("");
+        list.querySelectorAll(".entry").forEach(function (el) {
+          var id = el.dataset.id;
+          el.querySelector("[data-act='edit']").addEventListener("click", function () { startEdit(id); });
+          el.querySelector("[data-act='del']").addEventListener("click", function () { askDelete(id); });
+        });
+      }
+      function renderHistory() {
+        var list = $("history-list");
+        if (!state.settlements.length) {
+          list.innerHTML = '<div class="empty">まだ精算の履歴はありません。</div>';
+          return;
+        }
+        list.innerHTML = state.settlements.map(function (s) {
+          return (
+            '<div class="history-item"><div>' +
+              '<span class="history-flow">' + NAMES[s.from_person] + " → " + NAMES[s.to_person] + "</span>" +
+              '<span class="history-date">' + fmtDateTime(s.created_at) + "</span>" +
+            '</div><span class="history-amount">' + yen(s.amount) + "</span></div>"
+          );
+        }).join("");
+      }
+      function renderAll() { renderBalance(); renderEntries(); renderHistory(); }
+
+      /* ---------- データ取得 ---------- */
+      var fetching = false;
+      async function fetchData(silent) {
+        if (!state.household || fetching) return;
+        fetching = true;
+        try {
+          var hid = state.household.id;
+          var res = await Promise.all([
+            sb.from("entries").select("*").eq("household_id", hid).eq("settled", false)
+              .order("date", { ascending: false }).order("created_at", { ascending: false }),
+            sb.from("settlements").select("*").eq("household_id", hid)
+              .order("created_at", { ascending: false })
+          ]);
+          if (res[0].error) throw res[0].error;
+          if (res[1].error) throw res[1].error;
+          state.entries = res[0].data || [];
+          state.settlements = res[1].data || [];
+          renderAll();
+        } catch (e) {
+          if (!silent) toast(errMsg(e), true);
+        } finally {
+          fetching = false;
+        }
+      }
+
+      async function loadHousehold() {
+        var res = await sb.from("household_members")
+          .select("household_id").eq("user_id", state.user.id).limit(1);
+        if (res.error) throw res.error;
+        if (!res.data || !res.data.length) { state.household = null; return; }
+        var hid = res.data[0].household_id;
+        var h = await sb.from("households").select("*").eq("id", hid).single();
+        if (h.error) throw h.error;
+        state.household = h.data;
+      }
+
+      async function enterApp() {
+        showView("view-loading");
+        var loadError = null;
+        try {
+          await loadHousehold();
+        } catch (e) {
+          loadError = e;
+        }
+        if (!state.household) {
+          showView("view-setup");
+          // 読み込みに失敗した場合は、グループ未所属と区別してエラーを画面に残す
+          showSetupError(loadError ? errMsg(loadError) : "");
+          return;
+        }
+        $("settings-invite").textContent = state.household.invite_code || "—";
+        showView("view-main");
+        await fetchData(false);
+      }
+
+      /* ---------- 認証 ---------- */
+      function showAuthError(msg) {
+        var el = $("auth-error");
+        el.textContent = msg || "";
+        el.classList.toggle("show", !!msg);
+      }
+      $("auth-toggle-btn").addEventListener("click", function () {
+        state.authMode = state.authMode === "login" ? "signup" : "login";
+        var signup = state.authMode === "signup";
+        $("auth-submit").textContent = signup ? "新規登録" : "ログイン";
+        $("auth-toggle-text").textContent = signup ? "すでにアカウントをお持ちの方" : "アカウントをお持ちでない方";
+        $("auth-toggle-btn").textContent = signup ? "ログイン" : "新規登録";
+        $("auth-password").setAttribute("autocomplete", signup ? "new-password" : "current-password");
+        showAuthError("");
+      });
+      $("auth-form").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        var email = $("auth-email").value.trim();
+        var password = $("auth-password").value;
+        if (!email || !password) { showAuthError("メールアドレスとパスワードを入力してください。"); return; }
+        var btn = $("auth-submit");
+        btn.disabled = true;
+        showAuthError("");
+        try {
+          var res;
+          if (state.authMode === "signup") {
+            res = await sb.auth.signUp({ email: email, password: password });
+          } else {
+            res = await sb.auth.signInWithPassword({ email: email, password: password });
+          }
+          if (res.error) throw res.error;
+          if (!res.data.session) {
+            showAuthError("登録を受け付けました。メールをご確認のうえ、ログインしてください。");
+            return;
+          }
+          state.user = res.data.session.user;
+          $("auth-password").value = "";
+          await enterApp();
+        } catch (e) {
+          showAuthError(errMsg(e));
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      async function doLogout() {
+        try { await sb.auth.signOut(); } catch (e) { /* そのままログイン画面へ */ }
+        state.user = null; state.household = null;
+        state.entries = []; state.settlements = [];
+        cancelEdit();
+        closeModal("modal-settings");
+        showView("view-auth");
+      }
+      $("btn-logout").addEventListener("click", doLogout);
+      $("setup-logout").addEventListener("click", doLogout);
+
+      /* ---------- グループ作成・参加 ---------- */
+      function showSetupError(msg) {
+        var el = $("setup-error");
+        el.textContent = msg || "";
+        el.classList.toggle("show", !!msg);
+      }
+      $("btn-create-household").addEventListener("click", async function () {
+        var btn = this;
+        btn.disabled = true;
+        showSetupError("");
+        try {
+          var res = await sb.rpc("create_household");
+          if (res.error) throw res.error;
+          toast("グループを作りました");
+          await enterApp();
+        } catch (e) {
+          showSetupError(errMsg(e));
+        } finally {
+          btn.disabled = false;
+        }
+      });
+      $("join-form").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        var code = $("join-code").value.trim();
+        if (!code) { showSetupError("招待コードを入力してください。"); return; }
+        var btn = $("btn-join");
+        btn.disabled = true;
+        showSetupError("");
+        try {
+          var res = await sb.rpc("join_household", { code: code });
+          if (res.error) throw res.error;
+          toast("グループに参加しました");
+          await enterApp();
+        } catch (e) {
+          showSetupError("参加できませんでした。招待コードを確認してください。");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      /* ---------- 登録・編集 ---------- */
+      function resetAdvanceForm() {
+        $("adv-date").value = todayStr();
+        $("adv-title").value = "";
+        $("adv-amount").value = "";
+        segSet("adv-payer", "tomoki");
+        segSet("adv-bearer", "nonchan");
+        updateAdvSplitPreview();
+      }
+      function resetGasForm() {
+        $("gas-date").value = todayStr();
+        $("gas-amount").value = "";
+        $("gas-tkm").value = "30";
+        $("gas-nkm").value = "32";
+        segSet("gas-payer", "tomoki");
+        updateGasPreview();
+      }
+      function cancelEdit() {
+        state.editingId = null;
+        $("adv-submit").textContent = "登録する";
+        $("gas-submit").textContent = "登録する";
+        $("edit-note-advance").classList.remove("show");
+        $("edit-note-gas").classList.remove("show");
+        document.querySelectorAll("[data-cancel-edit]").forEach(function (b) { b.classList.remove("show"); });
+        resetAdvanceForm();
+        resetGasForm();
+      }
+      document.querySelectorAll("[data-cancel-edit]").forEach(function (b) {
+        b.addEventListener("click", cancelEdit);
+      });
+
+      function startEdit(id) {
+        var e = state.entries.find(function (x) { return String(x.id) === String(id); });
+        if (!e) return;
+        state.editingId = e.id;
+        document.querySelectorAll("[data-cancel-edit]").forEach(function (b) { b.classList.add("show"); });
+        if (e.kind === "advance") {
+          setTab("advance");
+          $("adv-date").value = e.date;
+          $("adv-title").value = e.title || "";
+          $("adv-amount").value = e.amount;
+          segSet("adv-payer", e.payer);
+          segSet("adv-bearer", e.bearer || "nonchan");
+          updateAdvSplitPreview();
+          $("adv-submit").textContent = "変更を保存する";
+          $("edit-note-advance").classList.add("show");
+        } else {
+          setTab("gas");
+          $("gas-date").value = e.date;
+          $("gas-amount").value = e.amount;
+          segSet("gas-payer", e.payer);
+          $("gas-tkm").value = e.tomoki_km == null ? "" : e.tomoki_km;
+          $("gas-nkm").value = e.nonchan_km == null ? "" : e.nonchan_km;
+          $("gas-submit").textContent = "変更を保存する";
+          $("edit-note-gas").classList.add("show");
+          updateGasPreview();
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      async function saveEntry(payload, btn) {
+        btn.disabled = true;
+        try {
+          var res;
+          if (state.editingId) {
+            res = await sb.from("entries").update(payload).eq("id", state.editingId);
+          } else {
+            payload.household_id = state.household.id;
+            payload.created_by = state.user.id;
+            res = await sb.from("entries").insert(payload);
+          }
+          if (res.error) throw res.error;
+          var wasEdit = !!state.editingId;
+          cancelEdit();
+          await fetchData(false);
+          toast(wasEdit ? "変更を保存しました" : "登録しました");
+        } catch (e) {
+          toast(errMsg(e), true);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      $("form-advance").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var amount = parseInt($("adv-amount").value, 10);
+        if (!$("adv-date").value) { toast("日付を選んでください", true); return; }
+        if (!amount || amount <= 0) { toast("金額を入力してください", true); return; }
+        saveEntry({
+          kind: "advance",
+          date: $("adv-date").value,
+          title: $("adv-title").value.trim(),
+          amount: amount,
+          payer: segValue("adv-payer"),
+          bearer: segValue("adv-bearer"),
+          tomoki_km: null,
+          nonchan_km: null
+        }, $("adv-submit"));
+      });
+
+      $("form-gas").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var amount = parseInt($("gas-amount").value, 10);
+        var tkm = parseFloat($("gas-tkm").value);
+        var nkm = parseFloat($("gas-nkm").value);
+        if (!$("gas-date").value) { toast("日付を選んでください", true); return; }
+        if (!amount || amount <= 0) { toast("ガソリン代の総額を入力してください", true); return; }
+        if (isNaN(tkm) || isNaN(nkm) || tkm < 0 || nkm < 0) { toast("走行距離を入力してください", true); return; }
+        saveEntry({
+          kind: "gas",
+          date: $("gas-date").value,
+          title: "ガソリン代",
+          amount: amount,
+          payer: segValue("gas-payer"),
+          bearer: null,
+          tomoki_km: tkm,
+          nonchan_km: nkm
+        }, $("gas-submit"));
+      });
+
+      /* ---------- 削除 ---------- */
+      function askDelete(id) {
+        var e = state.entries.find(function (x) { return String(x.id) === String(id); });
+        if (!e) return;
+        state.pendingDeleteId = e.id;
+        var title = e.kind === "gas" ? "ガソリン代" : (e.title || "立替金");
+        $("delete-desc").textContent = fmtDate(e.date) + " · " + title + " · " + yen(e.amount) + " を削除します。この操作は取り消せません。";
+        openModal("modal-delete");
+      }
+      $("btn-delete-confirm").addEventListener("click", async function () {
+        if (!state.pendingDeleteId) return;
+        var btn = this;
+        btn.disabled = true;
+        try {
+          var res = await sb.from("entries").delete().eq("id", state.pendingDeleteId);
+          if (res.error) throw res.error;
+          if (String(state.editingId) === String(state.pendingDeleteId)) cancelEdit();
+          state.pendingDeleteId = null;
+          closeModal("modal-delete");
+          await fetchData(false);
+          toast("削除しました");
+        } catch (e) {
+          toast(errMsg(e), true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      /* ---------- 精算完了 ---------- */
+      $("btn-settle-confirm").addEventListener("click", async function () {
+        if (state.settling) return;
+        var net = computeBalance();
+        if (net === 0) { closeModal("modal-settle"); return; }
+        var from = net > 0 ? "nonchan" : "tomoki";
+        var to = net > 0 ? "tomoki" : "nonchan";
+        var amt = Math.abs(net);
+        state.settling = true;
+        var btn = this;
+        btn.disabled = true;
+        try {
+          var res = await sb.rpc("complete_settlement", {
+            hid: state.household.id,
+            from_p: from,
+            to_p: to,
+            amt: amt
+          });
+          if (res.error) throw res.error;
+          closeModal("modal-settle");
+          cancelEdit();
+          await fetchData(false);
+          toast("精算が完了しました 🎉");
+        } catch (e) {
+          toast("精算できませんでした。もう一度お試しください。", true);
+          await fetchData(true);
+        } finally {
+          state.settling = false;
+          btn.disabled = false;
+        }
+      });
+
+      /* ---------- 設定 ---------- */
+      $("btn-settings").addEventListener("click", function () { openModal("modal-settings"); });
+      $("btn-reload").addEventListener("click", async function () {
+        closeModal("modal-settings");
+        await fetchData(false);
+        toast("最新の情報に更新しました");
+      });
+      $("btn-copy-code").addEventListener("click", async function () {
+        var code = state.household && state.household.invite_code;
+        if (!code) return;
+        try {
+          await navigator.clipboard.writeText(code);
+          toast("招待コードをコピーしました");
+        } catch (e) {
+          toast("コピーできませんでした。コードを長押ししてコピーしてください。", true);
+        }
+      });
+
+      /* ---------- 静かな再取得 ---------- */
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden && state.household) fetchData(true);
+      });
+      setInterval(function () {
+        if (!document.hidden && state.household) fetchData(true);
+      }, 30000);
+
+      /* ---------- 起動 ---------- */
+      resetAdvanceForm();
+      resetGasForm();
+      (async function init() {
+        if (!sb) {
+          var tag = document.querySelector("#view-loading .tag");
+          if (tag) tag.textContent = "読み込みに失敗しました。通信状態を確認して、ページを開き直してください。";
+          return;
+        }
+        try {
+          var res = await sb.auth.getSession();
+          var session = res.data && res.data.session;
+          if (session) {
+            state.user = session.user;
+            await enterApp();
+          } else {
+            showView("view-auth");
+          }
+        } catch (e) {
+          showView("view-auth");
+        }
+      })();
+      if (sb) sb.auth.onAuthStateChange(function (event, session) {
+        if (event === "SIGNED_OUT") {
+          state.user = null; state.household = null;
+          showView("view-auth");
+        }
+      });
+    </script>
+  </body>
+</html>
